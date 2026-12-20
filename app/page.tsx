@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { supabase } from "@/lib/supabase";
+import { supabase } from '../lib/supabase';
 
 type WebsiteRow = {
   id: string;
