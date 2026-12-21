@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabase";
 
 const CATEGORIES = [
-  "Hosting",
+  "Review",
   "AI Tools",
   "E-commerce",
   "Developer Tools",
@@ -35,7 +35,7 @@ export default function SubmitReviewPage() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
-  const [category, setCategory] = useState("Hosting");
+  const [category, setCategory] = useState("Review");
   const [summary, setSummary] = useState("");
   const [pros, setPros] = useState("");
   const [cons, setCons] = useState("");
@@ -244,7 +244,7 @@ export default function SubmitReviewPage() {
 
         <div>
           <label className="mb-2 block text-sm font-medium text-slate-700">
-            Rating (1–5 Stars) *
+            Rating (1-5 Stars) *
           </label>
           <div className="flex items-center gap-2">
             {[1, 2, 3, 4, 5].map((star) => (
