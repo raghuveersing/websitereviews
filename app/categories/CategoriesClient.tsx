@@ -15,7 +15,7 @@ export type CategoryWebsite = {
 };
 
 const DEFAULT_CATEGORIES = [
-  "Hosting",
+  "Review",
   "AI Tools",
   "E-commerce",
   "Developer Tools",
@@ -133,6 +133,7 @@ export default function CategoriesClient({
                     </div>
                   </div>
                 </div>
+
                 {site.summary && (
                   <p className="mt-3 text-sm text-slate-600">{site.summary}</p>
                 )}
