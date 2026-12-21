@@ -1,0 +1,116 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { supabase } from "../../../lib/supabase";
+
+export default function ReviewForm({ websiteId }: { websiteId: string }) {
+  const router = useRouter();
+  const [authorName, setAuthorName] = useState("");
+  const [rating, setRating] = useState(5);
+  const [comment, setComment] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setLoading(true);
+    setMessage(null);
+
+    const { error } = await supabase.from("reviews").insert([
+      {
+        website_id: websiteId,
+        author_name: authorName.trim(),
+        rating: Number(rating),
+        comment: comment.trim(),
+      },
+    ]);
+
+    setLoading(false);
+
+    if (error) {
+      setMessage({ type: "err", text: error.message });
+      return;
+    }
+
+    setAuthorName("");
+    setRating(5);
+    setComment("");
+    setMessage({ type: "ok", text: "Thanks! Your review has been posted." });
+    router.refresh();
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
+    >
+      <h3 className="text-base font-semibold text-slate-900">Write a Review</h3>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-700">
+            Your Name *
+          </label>
+          <input
+            type="text"
+            required
+            value={authorName}
+            onChange={(e) => setAuthorName(e.target.value)}
+            placeholder="Your name"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          />
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-700">
+            Rating *
+          </label>
+          <select
+            value={rating}
+            onChange={(e) => setRating(Number(e.target.value))}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+          >
+            <option value={5}>5 ★★★★★ — Excellent</option>
+            <option value={4}>4 ★★★★ — Good</option>
+            <option value={3}>3 ★★★ — Average</option>
+            <option value={2}>2 ★★ — Poor</option>
+            <option value={1}>1 ★ — Very Bad</option>
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label className="mb-1 block text-xs font-medium text-slate-700">
+          Your Review *
+        </label>
+        <textarea
+          required
+          rows={3}
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+          placeholder="What did you like or dislike?"
+          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+        />
+      </div>
+
+      {message && (
+        <p
+          className={`text-sm ${
+            message.type === "err" ? "text-rose-600" : "text-emerald-700"
+          }`}
+        >
+          {message.text}
+        </p>
+      )}
+
+      <button
+        type="submit"
+        disabled={loading}
+        className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+      >
+        {loading ? "Posting..." : "Post Review"}
+      </button>
+    </form>
+  );
+}
