@@ -26,7 +26,7 @@ export default function CategoriesPage() {
         Browse by Category
       </h1>
       <p className="mt-1 mb-6 text-sm text-slate-600">
-        Filter websites across Hosting, AI Tools, E-commerce, Developer Tools,
+        Filter websites across Review, AI Tools, E-commerce, Developer Tools,
         and more.
       </p>
 
