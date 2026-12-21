@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "websitereviews.in — Honest Website & Service Reviews",
   description:
-    "Discover honest community ratings, pros & cons, and real user reviews for hosting, AI tools, e-commerce, and developer platforms.",
+    "Discover honest community ratings, pros & cons, and real user reviews for websites, AI tools, e-commerce, and developer platforms.",
 };
 
 export default function RootLayout({
