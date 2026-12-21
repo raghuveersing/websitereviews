@@ -14,7 +14,7 @@ type WebsiteRow = {
 };
 
 const QUICK_CATEGORIES = [
-  "Hosting",
+  "Review",
   "AI Tools",
   "E-commerce",
   "Developer Tools",
@@ -133,6 +133,23 @@ async function WebsiteList() {
 export default function HomePage() {
   return (
     <main className="mx-auto max-w-5xl px-4 py-8">
+      <div className="mb-6 overflow-hidden rounded-xl border border-blue-200 bg-blue-50 py-2.5 text-sm font-medium text-blue-900 shadow-sm">
+        <div className="animate-marquee">
+          <span className="shrink-0 whitespace-nowrap pr-12">
+            ✦ Share your honest experience instantly — no sign-up or login required to write a review.
+          </span>
+          <span className="shrink-0 whitespace-nowrap pr-12" aria-hidden="true">
+            ✦ Share your honest experience instantly — no sign-up or login required to write a review.
+          </span>
+          <span className="shrink-0 whitespace-nowrap pr-12" aria-hidden="true">
+            ✦ Share your honest experience instantly — no sign-up or login required to write a review.
+          </span>
+          <span className="shrink-0 whitespace-nowrap pr-12" aria-hidden="true">
+            ✦ Share your honest experience instantly — no sign-up or login required to write a review.
+          </span>
+        </div>
+      </div>
+
       <section className="mb-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
           Honest reviews for websites &amp; online services
