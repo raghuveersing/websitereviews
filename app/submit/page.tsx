@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { supabase } from "../../lib/supabase";
 
 const CATEGORIES = [
@@ -32,7 +32,6 @@ function normalizeUrl(raw: string): string {
 }
 
 export default function SubmitReviewPage() {
-  const router = useRouter();
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [category, setCategory] = useState("Review");
@@ -60,6 +59,7 @@ export default function SubmitReviewPage() {
         .from("websites")
         .select("id, slug")
         .eq("slug", slug)
+        .eq("is_approved", true)
         .maybeSingle();
 
       if (lookupError) {
@@ -67,16 +67,19 @@ export default function SubmitReviewPage() {
       }
 
       let websiteId: string;
-      let targetSlug = slug;
+      let isNewWebsite = false;
 
       if (existing) {
         websiteId = existing.id;
-        targetSlug = existing.slug;
       } else {
-        const { data: created, error: createError } = await supabase
+        isNewWebsite = true;
+        websiteId = crypto.randomUUID();
+
+        const { error: createError } = await supabase
           .from("websites")
           .insert([
             {
+              id: websiteId,
               name: name.trim(),
               slug,
               url: cleanUrl,
@@ -84,17 +87,18 @@ export default function SubmitReviewPage() {
               summary: summary.trim() || null,
               pros: pros.trim() || null,
               cons: cons.trim() || null,
+              is_approved: false,
             },
-          ])
-          .select("id, slug")
-          .single();
+          ]);
 
-        if (createError || !created) {
-          throw new Error(createError?.message || "Could not save website.");
+        if (createError) {
+          if (createError.code === "23505") {
+            throw new Error(
+              "This website has already been submitted and is currently pending admin approval."
+            );
+          }
+          throw new Error(createError.message || "Could not save website.");
         }
-
-        websiteId = created.id;
-        targetSlug = created.slug;
       }
 
       const { error: reviewError } = await supabase.from("reviews").insert([
@@ -103,6 +107,7 @@ export default function SubmitReviewPage() {
           author_name: authorName.trim(),
           rating: Number(rating),
           comment: comment.trim(),
+          is_approved: false,
         },
       ]);
 
@@ -110,11 +115,21 @@ export default function SubmitReviewPage() {
         throw new Error(reviewError.message);
       }
 
-      setSuccessMsg("Review submitted successfully! Redirecting...");
-      setTimeout(() => {
-        router.push(`/website/${targetSlug}`);
-        router.refresh();
-      }, 900);
+      setName("");
+      setUrl("");
+      setCategory("Review");
+      setSummary("");
+      setPros("");
+      setCons("");
+      setAuthorName("");
+      setRating(5);
+      setComment("");
+
+      setSuccessMsg(
+        isNewWebsite
+          ? "Thank you! Your website and review have been submitted and are pending admin approval. They will appear live once approved."
+          : "Thank you! Your review has been submitted and is pending admin approval. It will appear on the website page once approved."
+      );
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Something went wrong. Try again."
@@ -130,8 +145,8 @@ export default function SubmitReviewPage() {
         Submit a Website &amp; Review
       </h1>
       <p className="mt-1 mb-6 text-sm text-slate-600">
-        Share your honest experience. If the website already exists, your review
-        will be added directly to its page.
+        Share your honest experience without signing in. All new websites and
+        reviews are reviewed by our team before going live.
       </p>
 
       <form
@@ -244,7 +259,7 @@ export default function SubmitReviewPage() {
 
         <div>
           <label className="mb-2 block text-sm font-medium text-slate-700">
-            Rating (1-5 Stars) *
+            Rating (1–5 Stars) *
           </label>
           <div className="flex items-center gap-2">
             {[1, 2, 3, 4, 5].map((star) => (
@@ -286,7 +301,10 @@ export default function SubmitReviewPage() {
 
         {successMsg && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
-            {successMsg}
+            {successMsg}{" "}
+            <Link href="/" className="font-semibold underline">
+              Back to Home
+            </Link>
           </div>
         )}
 
