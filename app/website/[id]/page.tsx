@@ -44,7 +44,8 @@ async function WebsiteDetailContent({
 
   const baseQuery = supabase
     .from("websites")
-    .select("id, name, slug, url, category, summary, pros, cons, avg_rating, review_count");
+    .select("id, name, slug, url, category, summary, pros, cons, avg_rating, review_count")
+    .eq("is_approved", true);
 
   const { data: site, error: siteError } = await (
     UUID_REGEX.test(id) ? baseQuery.eq("id", id) : baseQuery.eq("slug", id)
@@ -91,6 +92,7 @@ async function WebsiteDetailContent({
     .from("reviews")
     .select("id, author_name, rating, comment, created_at")
     .eq("website_id", website.id)
+    .eq("is_approved", true)
     .order("created_at", { ascending: false });
 
   const reviews = (reviewsData as ReviewRow[] | null) ?? [];
