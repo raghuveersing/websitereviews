@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "../../lib/supabase";
 
@@ -14,6 +14,10 @@ const CATEGORIES = [
   "Finance",
   "Other",
 ];
+
+const MIN_SUBMIT_MS = 2000;
+const COOLDOWN_MS = 15000;
+const COOLDOWN_KEY = "wr_last_submit_ts";
 
 function makeSlug(value: string): string {
   return (
@@ -31,6 +35,11 @@ function normalizeUrl(raw: string): string {
   return `https://${trimmed}`;
 }
 
+function countLinks(text: string): number {
+  const matches = text.match(/https?:\/\//gi);
+  return matches ? matches.length : 0;
+}
+
 export default function SubmitReviewPage() {
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
@@ -41,15 +50,66 @@ export default function SubmitReviewPage() {
   const [authorName, setAuthorName] = useState("");
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
+  const [honeypot, setHoneypot] = useState("");
+  const formLoadedAtRef = useRef<number>(0);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    formLoadedAtRef.current = Date.now();
+  }, []);
+
+  const resetForm = () => {
+    setName("");
+    setUrl("");
+    setCategory("Review");
+    setSummary("");
+    setPros("");
+    setCons("");
+    setAuthorName("");
+    setRating(5);
+    setComment("");
+    setHoneypot("");
+    formLoadedAtRef.current = Date.now();
+  };
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setLoading(true);
     setErrorMsg(null);
     setSuccessMsg(null);
+
+    // Silent drop if honeypot is filled or submitted inhumanly fast
+    if (
+      honeypot.trim() !== "" ||
+      (formLoadedAtRef.current > 0 &&
+        Date.now() - formLoadedAtRef.current < MIN_SUBMIT_MS)
+    ) {
+      resetForm();
+      setSuccessMsg(
+        "Thank you! Your review has been submitted and is pending admin approval."
+      );
+      return;
+    }
+
+    try {
+      const lastSubmit = Number(sessionStorage.getItem(COOLDOWN_KEY) || "0");
+      if (lastSubmit > 0 && Date.now() - lastSubmit < COOLDOWN_MS) {
+        setErrorMsg("Please wait a few seconds before submitting another review.");
+        return;
+      }
+    } catch {
+      // Ignore storage access errors in restricted browsers
+    }
+
+    if (countLinks(comment) > 3) {
+      setErrorMsg(
+        "Please remove extra promotional links (maximum 3 links allowed in a review)."
+      );
+      return;
+    }
+
+    setLoading(true);
 
     try {
       const slug = makeSlug(name);
@@ -115,16 +175,13 @@ export default function SubmitReviewPage() {
         throw new Error(reviewError.message);
       }
 
-      setName("");
-      setUrl("");
-      setCategory("Review");
-      setSummary("");
-      setPros("");
-      setCons("");
-      setAuthorName("");
-      setRating(5);
-      setComment("");
+      try {
+        sessionStorage.setItem(COOLDOWN_KEY, String(Date.now()));
+      } catch {
+        // Ignore storage errors
+      }
 
+      resetForm();
       setSuccessMsg(
         isNewWebsite
           ? "Thank you! Your website and review have been submitted and are pending admin approval. They will appear live once approved."
@@ -151,8 +208,25 @@ export default function SubmitReviewPage() {
 
       <form
         onSubmit={handleSubmit}
-        className="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+        className="relative space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
       >
+        {/* Honeypot anti-spam field (hidden from real users) */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -left-[9999px] h-0 w-0 overflow-hidden opacity-0"
+        >
+          <label htmlFor="submit-company-fax">Leave this field empty</label>
+          <input
+            id="submit-company-fax"
+            name="company_fax"
+            type="text"
+            tabIndex={-1}
+            autoComplete="new-password"
+            value={honeypot}
+            onChange={(e) => setHoneypot(e.target.value)}
+          />
+        </div>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-sm font-medium text-slate-700">
@@ -161,6 +235,7 @@ export default function SubmitReviewPage() {
             <input
               type="text"
               required
+              maxLength={100}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Hostinger India"
@@ -175,6 +250,7 @@ export default function SubmitReviewPage() {
             <input
               type="url"
               required
+              maxLength={250}
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               placeholder="https://example.com"
@@ -208,6 +284,7 @@ export default function SubmitReviewPage() {
             <input
               type="text"
               required
+              maxLength={100}
               value={authorName}
               onChange={(e) => setAuthorName(e.target.value)}
               placeholder="e.g. Amit Sharma"
@@ -222,6 +299,7 @@ export default function SubmitReviewPage() {
           </label>
           <input
             type="text"
+            maxLength={200}
             value={summary}
             onChange={(e) => setSummary(e.target.value)}
             placeholder="One-line overview of what this website does"
@@ -236,6 +314,7 @@ export default function SubmitReviewPage() {
             </label>
             <textarea
               rows={3}
+              maxLength={600}
               value={pros}
               onChange={(e) => setPros(e.target.value)}
               placeholder={"Fast loading\nGood pricing"}
@@ -249,6 +328,7 @@ export default function SubmitReviewPage() {
             </label>
             <textarea
               rows={3}
+              maxLength={600}
               value={cons}
               onChange={(e) => setCons(e.target.value)}
               placeholder={"High renewal fees\nSlow chat support"}
@@ -286,6 +366,7 @@ export default function SubmitReviewPage() {
           <textarea
             required
             rows={4}
+            maxLength={2000}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             placeholder="Share your real experience — speed, support, pricing, reliability..."
@@ -315,6 +396,10 @@ export default function SubmitReviewPage() {
         >
           {loading ? "Submitting Review..." : "Submit Review"}
         </button>
+
+        <p className="text-center text-xs text-slate-400">
+          Protected against automated spam. No sign-in required.
+        </p>
       </form>
     </main>
   );
