@@ -28,6 +28,7 @@ async function WebsiteList() {
     const { data, error } = await supabase
       .from("websites")
       .select("id, name, slug, url, category, summary, avg_rating, review_count")
+.eq("is_approved", true)
       .order("avg_rating", { ascending: false });
 
     if (error) {
