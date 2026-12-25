@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
-import { getBlogPostBySlug } from "../../../lib/blog-posts";
+import { cache, Suspense } from "react";
+import {
+  formatBlogDate,
+  parseBlogContent,
+  type BlogPostRow,
+} from "../../../lib/blog-posts";
+import { supabase } from "../../../lib/supabase";
 
 type PageProps = {
   params: Promise<{ slug: string }>;
@@ -9,11 +14,53 @@ type PageProps = {
 
 const SITE_URL = "https://www.websitereviews.in";
 
+const getPublishedBlogPost = cache(
+  async (
+    slug: string
+  ): Promise<{
+    post: BlogPostRow | null;
+    errorMessage: string | null;
+  }> => {
+    try {
+      const { data, error } = await supabase
+        .from("blog_posts")
+        .select(
+          "id, slug, title, excerpt, category, published_at, read_time, content, is_published, created_at"
+        )
+        .eq("slug", slug)
+        .eq("is_published", true)
+        .maybeSingle();
+
+      if (error) {
+        return { post: null, errorMessage: error.message };
+      }
+
+      return {
+        post: (data as BlogPostRow | null) ?? null,
+        errorMessage: null,
+      };
+    } catch {
+      return {
+        post: null,
+        errorMessage:
+          "Could not reach Supabase right now. Please try again shortly.",
+      };
+    }
+  }
+);
+
 export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  const post = getBlogPostBySlug(slug);
+  const { post, errorMessage } = await getPublishedBlogPost(slug);
+
+  if (errorMessage) {
+    return {
+      title: "Blog Article — websitereviews.in",
+      description: "Read guides and website insights on websitereviews.in.",
+    };
+  }
 
   if (!post) {
     return {
@@ -43,7 +90,15 @@ export async function generateMetadata({
 
 async function BlogPostContent({ params }: PageProps) {
   const { slug } = await params;
-  const post = getBlogPostBySlug(slug);
+  const { post, errorMessage } = await getPublishedBlogPost(slug);
+
+  if (errorMessage) {
+    return (
+      <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        Unable to load article: {errorMessage}
+      </div>
+    );
+  }
 
   if (!post) {
     return (
@@ -61,6 +116,8 @@ async function BlogPostContent({ params }: PageProps) {
       </div>
     );
   }
+
+  const sections = parseBlogContent(post.content);
 
   return (
     <article className="space-y-6">
@@ -80,13 +137,9 @@ async function BlogPostContent({ params }: PageProps) {
           <span className="rounded bg-indigo-50 px-2.5 py-0.5 font-medium text-indigo-800">
             {post.category}
           </span>
-          <span className="text-slate-500">{post.readTime}</span>
+          <span className="text-slate-500">{post.read_time}</span>
           <span className="text-slate-400">
-            {new Date(post.publishedAt).toLocaleDateString("en-IN", {
-              day: "numeric",
-              month: "short",
-              year: "numeric",
-            })}
+            {formatBlogDate(post.published_at)}
           </span>
         </div>
 
@@ -99,14 +152,16 @@ async function BlogPostContent({ params }: PageProps) {
       </header>
 
       <div className="space-y-6 rounded-2xl border border-indigo-100 bg-white/90 p-6 shadow-sm backdrop-blur-sm sm:p-8">
-        {post.sections.map((section) => (
-          <section key={section.heading} className="space-y-2.5">
-            <h2 className="text-lg font-semibold text-slate-900">
-              {section.heading}
-            </h2>
-            {section.paragraphs.map((text, idx) => (
+        {sections.map((section, sIdx) => (
+          <section key={sIdx} className="space-y-2.5">
+            {section.heading && (
+              <h2 className="text-lg font-semibold text-slate-900">
+                {section.heading}
+              </h2>
+            )}
+            {section.paragraphs.map((text, pIdx) => (
               <p
-                key={idx}
+                key={pIdx}
                 className="text-sm leading-relaxed text-slate-700 sm:text-base"
               >
                 {text}
