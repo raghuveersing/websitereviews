@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { supabase } from "../lib/supabase";
 
 type WebsiteRow = {
@@ -13,32 +13,88 @@ type WebsiteRow = {
   review_count: number;
 };
 
-const QUICK_CATEGORIES = [
+const PREFERRED_CATEGORIES = [
   "Review",
   "AI Tools",
   "E-commerce",
   "Developer Tools",
+  "SaaS",
+  "Education",
+  "Finance",
+  "Other",
 ];
 
-async function WebsiteList() {
-  let websites: WebsiteRow[] = [];
-  let errorMessage: string | null = null;
+// React cache() ensures QuickCategoryPills and WebsiteList share one Supabase call per request
+const getApprovedWebsites = cache(
+  async (): Promise<{
+    websites: WebsiteRow[];
+    errorMessage: string | null;
+  }> => {
+    try {
+      const { data, error } = await supabase
+        .from("websites")
+        .select("id, name, slug, url, category, summary, avg_rating, review_count")
+        .eq("is_approved", true)
+        .order("avg_rating", { ascending: false });
 
-  try {
-    const { data, error } = await supabase
-      .from("websites")
-      .select("id, name, slug, url, category, summary, avg_rating, review_count")
-.eq("is_approved", true)
-      .order("avg_rating", { ascending: false });
+      if (error) {
+        return {
+          websites: [],
+          errorMessage: `Unable to load websites: ${error.message}`,
+        };
+      }
 
-    if (error) {
-      errorMessage = `Unable to load websites: ${error.message}`;
-    } else {
-      websites = (data as WebsiteRow[] | null) ?? [];
+      return {
+        websites: (data as WebsiteRow[] | null) ?? [],
+        errorMessage: null,
+      };
+    } catch {
+      return {
+        websites: [],
+        errorMessage: "Could not reach Supabase right now. Please try again shortly.",
+      };
     }
-  } catch {
-    errorMessage = "Could not reach Supabase right now. Please try again shortly.";
   }
+);
+
+async function QuickCategoryPills() {
+  const { websites } = await getApprovedWebsites();
+
+  const counts = new Map<string, number>();
+  for (const site of websites) {
+    counts.set(site.category, (counts.get(site.category) ?? 0) + 1);
+  }
+
+  // Show only categories with at least 1 approved website (max 6 quick pills)
+  const activeCategories = Array.from(
+    new Set([...PREFERRED_CATEGORIES, ...Array.from(counts.keys())])
+  )
+    .filter((cat) => (counts.get(cat) ?? 0) > 0)
+    .slice(0, 6);
+
+  return (
+    <div className="mt-5 flex flex-wrap items-center gap-2">
+      {activeCategories.map((cat) => (
+        <Link
+          key={cat}
+          href="/categories"
+          className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+        >
+          {cat}
+        </Link>
+      ))}
+      <Link
+        href="/categories"
+        className="px-2 py-1 text-xs font-medium text-blue-600 hover:underline"
+      >
+        View all categories →
+      </Link>
+    </div>
+  );
+}
+
+async function WebsiteList() {
+  const { websites, errorMessage } = await getApprovedWebsites();
 
   if (errorMessage) {
     return (
@@ -160,23 +216,20 @@ export default function HomePage() {
           you spend time or money on any platform.
         </p>
 
-        <div className="mt-5 flex flex-wrap items-center gap-2">
-          {QUICK_CATEGORIES.map((cat) => (
-            <Link
-              key={cat}
-              href="/categories"
-              className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-            >
-              {cat}
-            </Link>
-          ))}
-          <Link
-            href="/categories"
-            className="px-2 py-1 text-xs font-medium text-blue-600 hover:underline"
-          >
-            View all categories →
-          </Link>
-        </div>
+        <Suspense
+          fallback={
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              <Link
+                href="/categories"
+                className="px-2 py-1 text-xs font-medium text-blue-600 hover:underline"
+              >
+                View all categories →
+              </Link>
+            </div>
+          }
+        >
+          <QuickCategoryPills />
+        </Suspense>
       </section>
 
       <section>
