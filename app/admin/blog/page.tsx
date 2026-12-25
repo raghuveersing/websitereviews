@@ -287,17 +287,17 @@ export default function AdminBlogPage() {
 
   if (!authChecked || checkingAdmin) {
     return (
-      <main className="mx-auto max-w-4xl px-4 py-10">
+      <div>
         <div className="rounded-xl border border-indigo-100 bg-white/90 p-6 text-sm text-slate-600 shadow-sm">
           Checking admin session...
         </div>
-      </main>
+      </div>
     );
   }
 
   if (!session) {
     return (
-      <main className="mx-auto max-w-md px-4 py-12">
+      <div className="mx-auto max-w-md py-6">
         <section className="rounded-2xl border border-indigo-200/80 bg-white/90 p-6 shadow-sm backdrop-blur-sm sm:p-8">
           <span className="inline-block rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800">
             Admin Only
@@ -360,13 +360,13 @@ export default function AdminBlogPage() {
             </Link>
           </p>
         </section>
-      </main>
+      </div>
     );
   }
 
   if (!isAdmin) {
     return (
-      <main className="mx-auto max-w-xl px-4 py-12">
+      <div className="mx-auto max-w-xl py-6">
         <section className="space-y-4 rounded-2xl border border-amber-200 bg-white/95 p-6 shadow-sm sm:p-8">
           <h1 className="text-xl font-bold text-slate-900">
             Admin Access Not Enabled Yet
@@ -403,49 +403,19 @@ VALUES ('${session.user.id}', '${session.user.email ?? ""}');`}
             </button>
           </div>
         </section>
-      </main>
+      </div>
     );
   }
 
   const previewSections = parseBlogContent(content);
 
   return (
-    <main className="mx-auto max-w-4xl space-y-8 px-4 py-8">
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-indigo-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-sm">
-        <div>
-          <span className="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
-            Admin Authenticated
-          </span>
-          <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-slate-900">
-            {editingId ? "Edit Blog Post" : "Write New Blog Post"}
-          </h1>
-          <p className="text-xs text-slate-500">
-            Signed in as {session.user.email}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <Link
-            href="/blog"
-            className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-sm font-medium text-indigo-800 hover:bg-indigo-100"
-          >
-            View Live Blog ↗
-          </Link>
-          <button
-            type="button"
-            onClick={() => void handleLogout()}
-            className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Sign Out
-          </button>
-        </div>
-      </section>
-
+    <div className="space-y-6">
       <section className="rounded-2xl border border-indigo-100 bg-white/95 p-6 shadow-sm backdrop-blur-sm">
         <div className="mb-4 flex items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold text-slate-900">
-            {editingId ? "Editing Article" : "Post Editor"}
-          </h2>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+            {editingId ? "Edit Blog Post" : "Write New Blog Post"}
+          </h1>
           <button
             type="button"
             onClick={() => setShowPreview((p) => !p)}
@@ -602,7 +572,7 @@ VALUES ('${session.user.id}', '${session.user.email ?? ""}');`}
                 maxLength={260}
                 value={excerpt}
                 onChange={(e) => setExcerpt(e.target.value)}
-                placeholder="1–2 line summary shown on the Blog card and Google search results..."
+                placeholder="1-2 line summary shown on the Blog card and Google search results..."
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
               />
             </div>
@@ -774,6 +744,6 @@ VALUES ('${session.user.id}', '${session.user.email ?? ""}');`}
           </div>
         )}
       </section>
-    </main>
+    </div>
   );
 }
