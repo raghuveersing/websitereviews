@@ -1,5 +1,6 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { supabase } from "../../../lib/supabase";
 import ReviewForm from "./ReviewForm";
 
@@ -24,6 +25,11 @@ type ReviewRow = {
   created_at: string;
 };
 
+type PageProps = {
+  params: Promise<{ id: string }>;
+};
+
+const SITE_URL = "https://www.websitereviews.in";
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -35,31 +41,117 @@ function splitLines(text: string | null): string[] {
     .filter(Boolean);
 }
 
-async function WebsiteDetailContent({
+// React cache() ensures generateMetadata and WebsiteDetailContent share one Supabase lookup
+const getApprovedWebsite = cache(
+  async (
+    id: string
+  ): Promise<{
+    website: WebsiteDetailRow | null;
+    errorMessage: string | null;
+  }> => {
+    try {
+      const baseQuery = supabase
+        .from("websites")
+        .select(
+          "id, name, slug, url, category, summary, pros, cons, avg_rating, review_count"
+        )
+        .eq("is_approved", true);
+
+      const { data, error } = await (
+        UUID_REGEX.test(id) ? baseQuery.eq("id", id) : baseQuery.eq("slug", id)
+      ).maybeSingle();
+
+      if (error) {
+        return { website: null, errorMessage: error.message };
+      }
+
+      return {
+        website: (data as WebsiteDetailRow | null) ?? null,
+        errorMessage: null,
+      };
+    } catch {
+      return {
+        website: null,
+        errorMessage:
+          "Could not reach Supabase right now. Please try again shortly.",
+      };
+    }
+  }
+);
+
+export async function generateMetadata({
   params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+}: PageProps): Promise<Metadata> {
   const { id } = await params;
+  const { website, errorMessage } = await getApprovedWebsite(id);
 
-  const baseQuery = supabase
-    .from("websites")
-    .select("id, name, slug, url, category, summary, pros, cons, avg_rating, review_count")
-    .eq("is_approved", true);
+  // Temporary DB error: return safe fallback without noindex so valid pages stay indexed
+  if (errorMessage) {
+    return {
+      title: "Website Review — websitereviews.in",
+      description:
+        "Read honest website reviews, ratings, and pros & cons on websitereviews.in.",
+    };
+  }
 
-  const { data: site, error: siteError } = await (
-    UUID_REGEX.test(id) ? baseQuery.eq("id", id) : baseQuery.eq("slug", id)
-  ).maybeSingle();
+  if (!website) {
+    return {
+      title: "Website Not Found — websitereviews.in",
+      description:
+        "This website listing could not be found or is pending approval.",
+      robots: { index: false, follow: false },
+    };
+  }
 
-  if (siteError) {
+  const ratingText = Number(website.avg_rating).toFixed(1);
+  const reviewLabel = website.review_count === 1 ? "review" : "reviews";
+  const title = `${website.name} Review & Rating (${ratingText}/5) — websitereviews.in`;
+
+  const rawDescription = website.summary
+    ? `${website.summary} Rated ${ratingText}/5 from ${website.review_count} ${reviewLabel} on websitereviews.in.`
+    : `Read honest ${website.name} reviews (${ratingText}/5 from ${website.review_count} ${reviewLabel}), pros & cons, and real user experiences in ${website.category} on websitereviews.in.`;
+
+  const description =
+    rawDescription.length > 160
+      ? `${rawDescription.slice(0, 157).trimEnd()}...`
+      : rawDescription;
+
+  const canonicalUrl = `${SITE_URL}/website/${encodeURIComponent(website.slug)}`;
+
+  return {
+    title,
+    description,
+    alternates: {
+      canonical: canonicalUrl,
+    },
+    openGraph: {
+      title,
+      description,
+      url: canonicalUrl,
+      siteName: "websitereviews.in",
+      type: "article",
+    },
+    twitter: {
+      card: "summary",
+      title,
+      description,
+    },
+  };
+}
+
+async function WebsiteDetailContent({ params }: PageProps) {
+  const { id } = await params;
+  const { website, errorMessage } = await getApprovedWebsite(id);
+
+  if (errorMessage) {
     return (
       <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-        Unable to load website details: {siteError.message}
+        Unable to load website details: {errorMessage}
       </div>
     );
   }
 
-  if (!site) {
+  if (!website) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white p-8 text-center">
         <h1 className="text-xl font-bold text-slate-900">Website Not Found</h1>
@@ -84,7 +176,6 @@ async function WebsiteDetailContent({
     );
   }
 
-  const website = site as WebsiteDetailRow;
   const prosList = splitLines(website.pros);
   const consList = splitLines(website.cons);
 
@@ -224,11 +315,7 @@ async function WebsiteDetailContent({
   );
 }
 
-export default function WebsiteDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default function WebsiteDetailPage({ params }: PageProps) {
   return (
     <main className="mx-auto max-w-4xl px-4 py-8">
       <Suspense
