@@ -1,6 +1,13 @@
+import type { Metadata } from "next";
 import { Suspense } from "react";
 import { supabase } from "../../lib/supabase";
 import CategoriesClient, { type CategoryWebsite } from "./CategoriesClient";
+
+export const metadata: Metadata = {
+  title: "Browse Categories — websitereviews.in",
+  description:
+    "Browse and filter approved website reviews by category on websitereviews.in.",
+};
 
 async function CategoriesLoader() {
   const { data, error } = await supabase
@@ -27,8 +34,7 @@ export default function CategoriesPage() {
         Browse by Category
       </h1>
       <p className="mt-1 mb-6 text-sm text-slate-600">
-        Filter websites across Review, AI Tools, E-commerce, Developer Tools,
-        and more.
+        Browse and filter approved websites across active categories.
       </p>
 
       <Suspense
