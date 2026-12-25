@@ -12,6 +12,7 @@ export type BlogPostRow = {
   published_at: string;
   read_time: string;
   content: string;
+cover_image_url: string | null;
   is_published: boolean;
   created_at: string;
 };
@@ -64,4 +65,19 @@ export function formatBlogDate(dateStr: string): string {
     year: "numeric",
     timeZone: "UTC",
   });
+}
+
+export function safeImageUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
