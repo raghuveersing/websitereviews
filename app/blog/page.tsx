@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { formatBlogDate, type BlogPostRow } from "../../lib/blog-posts";
+import { formatBlogDate, safeImageUrl, type BlogPostRow } from "../../lib/blog-posts";
 import { supabase } from "../../lib/supabase";
 
 const SITE_URL = "https://www.websitereviews.in";
 
 export const metadata: Metadata = {
-  title: "Blog & Review Guides — websitereviews.in",
+  title: "Blog & Review Guides - websitereviews.in",
   description:
     "Practical guides on spotting fake reviews, comparing AI tools, and evaluating websites before spending time or money.",
   alternates: {
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
 
 type BlogCardRow = Pick<
   BlogPostRow,
-  "id" | "slug" | "title" | "excerpt" | "category" | "published_at" | "read_time"
+  "id" | "slug" | "title" | "excerpt" | "category" | "published_at" | "read_time" | "cover_image_url"
 >;
 
 async function BlogList() {
@@ -27,7 +27,7 @@ async function BlogList() {
   try {
     const { data, error } = await supabase
       .from("blog_posts")
-      .select("id, slug, title, excerpt, category, published_at, read_time")
+      .select("id, slug, title, excerpt, category, published_at, read_time, cover_image_url")
       .eq("is_published", true)
       .order("published_at", { ascending: false })
       .order("created_at", { ascending: false });
@@ -59,44 +59,57 @@ async function BlogList() {
 
   return (
     <section className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-      {posts.map((post) => (
-        <article
-          key={post.id}
-          className="flex flex-col justify-between rounded-xl border border-indigo-100 bg-white/90 p-5 shadow-sm backdrop-blur-sm transition hover:border-indigo-300 hover:shadow-md"
-        >
-          <div>
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="rounded bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800">
-                {post.category}
-              </span>
-              <span className="text-slate-500">{post.read_time}</span>
+      {posts.map((post) => {
+        const coverUrl = safeImageUrl(post.cover_image_url);
+        return (
+          <article
+            key={post.id}
+            className="flex flex-col justify-between rounded-xl border border-indigo-100 bg-white/90 p-5 shadow-sm backdrop-blur-sm transition hover:border-indigo-300 hover:shadow-md"
+          >
+            <div>
+              {coverUrl && (
+                <Link href={`/blog/${post.slug}`} className="mb-4 block">
+                  <img
+                    src={coverUrl}
+                    alt={post.title}
+                    loading="lazy"
+                    className="aspect-video w-full rounded-lg border border-indigo-100/80 object-cover"
+                  />
+                </Link>
+              )}
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="rounded bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800">
+                  {post.category}
+                </span>
+                <span className="text-slate-500">{post.read_time}</span>
+              </div>
+
+              <h2 className="mt-3 text-lg font-semibold leading-snug text-slate-900">
+                <Link
+                  href={`/blog/${post.slug}`}
+                  className="hover:text-indigo-700"
+                >
+                  {post.title}
+                </Link>
+              </h2>
+
+              <p className="mt-2 text-sm text-slate-600">{post.excerpt}</p>
             </div>
 
-            <h2 className="mt-3 text-lg font-semibold leading-snug text-slate-900">
+            <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
+              <span className="text-slate-400">
+                {formatBlogDate(post.published_at)}
+              </span>
               <Link
                 href={`/blog/${post.slug}`}
-                className="hover:text-indigo-700"
+                className="font-semibold text-indigo-600 hover:underline"
               >
-                {post.title}
+                Read article →
               </Link>
-            </h2>
-
-            <p className="mt-2 text-sm text-slate-600">{post.excerpt}</p>
-          </div>
-
-          <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs">
-            <span className="text-slate-400">
-              {formatBlogDate(post.published_at)}
-            </span>
-            <Link
-              href={`/blog/${post.slug}`}
-              className="font-semibold text-indigo-600 hover:underline"
-            >
-              Read article →
-            </Link>
-          </div>
-        </article>
-      ))}
+            </div>
+          </article>
+        );
+      })}
     </section>
   );
 }
