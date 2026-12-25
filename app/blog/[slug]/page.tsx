@@ -4,6 +4,7 @@ import { cache, Suspense } from "react";
 import {
   formatBlogDate,
   parseBlogContent,
+  safeImageUrl,
   type BlogPostRow,
 } from "../../../lib/blog-posts";
 import { supabase } from "../../../lib/supabase";
@@ -25,7 +26,7 @@ const getPublishedBlogPost = cache(
       const { data, error } = await supabase
         .from("blog_posts")
         .select(
-          "id, slug, title, excerpt, category, published_at, read_time, content, is_published, created_at"
+          "id, slug, title, excerpt, category, published_at, read_time, content, cover_image_url, is_published, created_at"
         )
         .eq("slug", slug)
         .eq("is_published", true)
@@ -57,23 +58,24 @@ export async function generateMetadata({
 
   if (errorMessage) {
     return {
-      title: "Blog Article — websitereviews.in",
+      title: "Blog Article - websitereviews.in",
       description: "Read guides and website insights on websitereviews.in.",
     };
   }
 
   if (!post) {
     return {
-      title: "Article Not Found — websitereviews.in",
+      title: "Article Not Found - websitereviews.in",
       description: "The requested blog article could not be found.",
       robots: { index: false, follow: false },
     };
   }
 
   const canonicalUrl = `${SITE_URL}/blog/${encodeURIComponent(post.slug)}`;
+  const ogImage = safeImageUrl(post.cover_image_url);
 
   return {
-    title: `${post.title} — websitereviews.in`,
+    title: `${post.title} - websitereviews.in`,
     description: post.excerpt,
     alternates: {
       canonical: canonicalUrl,
@@ -84,6 +86,7 @@ export async function generateMetadata({
       url: canonicalUrl,
       siteName: "websitereviews.in",
       type: "article",
+      ...(ogImage ? { images: [{ url: ogImage }] } : {}),
     },
   };
 }
@@ -118,6 +121,7 @@ async function BlogPostContent({ params }: PageProps) {
   }
 
   const sections = parseBlogContent(post.content);
+  const coverUrl = safeImageUrl(post.cover_image_url);
 
   return (
     <article className="space-y-6">
@@ -149,6 +153,13 @@ async function BlogPostContent({ params }: PageProps) {
         <p className="mt-2 text-sm leading-relaxed text-slate-600 sm:text-base">
           {post.excerpt}
         </p>
+        {coverUrl && (
+          <img
+            src={coverUrl}
+            alt={post.title}
+            className="mt-5 aspect-video w-full rounded-xl border border-indigo-100 object-cover"
+          />
+        )}
       </header>
 
       <div className="space-y-6 rounded-2xl border border-indigo-100 bg-white/90 p-6 shadow-sm backdrop-blur-sm sm:p-8">
