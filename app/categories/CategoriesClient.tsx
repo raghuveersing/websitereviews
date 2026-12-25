@@ -33,10 +33,20 @@ export default function CategoriesClient({
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [search, setSearch] = useState("");
 
-  const categories = useMemo(() => {
-    const dynamic = websites.map((w) => w.category);
-    return ["All", ...Array.from(new Set([...DEFAULT_CATEGORIES, ...dynamic]))];
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const site of websites) {
+      counts.set(site.category, (counts.get(site.category) ?? 0) + 1);
+    }
+    return counts;
   }, [websites]);
+
+  const categories = useMemo(() => {
+    const orderedNonEmpty = Array.from(
+      new Set([...DEFAULT_CATEGORIES, ...Array.from(categoryCounts.keys())])
+    ).filter((cat) => (categoryCounts.get(cat) ?? 0) > 0);
+    return ["All", ...orderedNonEmpty];
+  }, [categoryCounts]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -66,9 +76,7 @@ export default function CategoriesClient({
         <div className="mt-4 flex flex-wrap gap-2">
           {categories.map((cat) => {
             const count =
-              cat === "All"
-                ? websites.length
-                : websites.filter((w) => w.category === cat).length;
+              cat === "All" ? websites.length : (categoryCounts.get(cat) ?? 0);
             const active = selectedCategory === cat;
             return (
               <button
@@ -91,7 +99,7 @@ export default function CategoriesClient({
       {filtered.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
           <p className="text-sm font-medium text-slate-800">
-            No websites found in this category yet.
+            No websites match your search yet.
           </p>
           <Link
             href="/submit"
@@ -133,7 +141,6 @@ export default function CategoriesClient({
                     </div>
                   </div>
                 </div>
-
                 {site.summary && (
                   <p className="mt-3 text-sm text-slate-600">{site.summary}</p>
                 )}
