@@ -1,5 +1,4 @@
 import type { MetadataRoute } from "next";
-import { BLOG_POSTS } from "../lib/blog-posts";
 import { supabase } from "../lib/supabase";
 
 const SITE_URL = "https://www.websitereviews.in";
@@ -53,14 +52,27 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
   ];
 
-  const blogPages: MetadataRoute.Sitemap = BLOG_POSTS.map((post) => ({
-    url: `${SITE_URL}/blog/${encodeURIComponent(post.slug)}`,
-    lastModified: new Date(post.publishedAt),
-    changeFrequency: "monthly",
-    priority: 0.7,
-  }));
-
+  let blogPages: MetadataRoute.Sitemap = [];
   let websitePages: MetadataRoute.Sitemap = [];
+
+  try {
+    const { data, error } = await supabase
+      .from("blog_posts")
+      .select("slug, published_at")
+      .eq("is_published", true)
+      .order("published_at", { ascending: false });
+
+    if (!error && data) {
+      blogPages = data.map((post) => ({
+        url: `${SITE_URL}/blog/${encodeURIComponent(post.slug)}`,
+        lastModified: post.published_at ? new Date(post.published_at) : undefined,
+        changeFrequency: "monthly",
+        priority: 0.7,
+      }));
+    }
+  } catch {
+    // Fallback if Supabase blog_posts lookup fails
+  }
 
   try {
     const { data, error } = await supabase
@@ -78,7 +90,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       }));
     }
   } catch {
-    // Fallback to static and blog pages if Supabase is temporarily unreachable
+    // Fallback if Supabase websites lookup fails
   }
 
   return [...staticPages, ...blogPages, ...websitePages];
