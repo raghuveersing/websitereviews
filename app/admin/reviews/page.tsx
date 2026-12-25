@@ -2,46 +2,56 @@
 
 import type { Session } from "@supabase/supabase-js";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../../../lib/supabase";
+import { ADMIN_COUNTS_EVENT } from "../AdminNav";
 
-type ModerationStatus = "pending" | "approved" | "rejected";
-type SectionTab = "websites" | "reviews";
-
-type WebsiteModerationRow = {
+type WebsiteModRow = {
   id: string;
   name: string;
   slug: string;
   url: string;
   category: string;
   summary: string | null;
-  pros: string | null;
-  cons: string | null;
+  pros?: string | null;
+  cons?: string | null;
   avg_rating: number;
   review_count: number;
   is_approved: boolean;
-  is_rejected: boolean;
   created_at: string;
 };
 
-type ReviewModerationRow = {
+type ReviewModRow = {
   id: string;
   website_id: string;
   author_name: string;
   rating: number;
   comment: string;
   is_approved: boolean;
-  is_rejected: boolean;
   created_at: string;
 };
 
-function getItemStatus(row: {
-  is_approved: boolean;
-  is_rejected?: boolean | null;
-}): ModerationStatus {
-  if (row.is_approved) return "approved";
-  if (row.is_rejected) return "rejected";
-  return "pending";
+type StatusTab = "pending" | "approved";
+type TypeFilter = "all" | "websites" | "reviews";
+
+function safeExternalUrl(raw: string): string | null {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function splitLines(text: string | null | undefined): string[] {
+  if (!text) return [];
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 function formatDate(dateStr: string): string {
@@ -52,8 +62,8 @@ function formatDate(dateStr: string): string {
   });
 }
 
-function notifyNavRefresh() {
-  window.dispatchEvent(new Event("admin-moderation-updated"));
+function notifyNavCounts() {
+  window.dispatchEvent(new Event(ADMIN_COUNTS_EVENT));
 }
 
 export default function AdminReviewsPage() {
@@ -62,20 +72,19 @@ export default function AdminReviewsPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [checkingAdmin, setCheckingAdmin] = useState(false);
 
-  // Login form state
+  // Login fields
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  // Moderation data & filters
-  const [websites, setWebsites] = useState<WebsiteModerationRow[]>([]);
-  const [reviews, setReviews] = useState<ReviewModerationRow[]>([]);
+  // Moderation data & UI state
+  const [websites, setWebsites] = useState<WebsiteModRow[]>([]);
+  const [reviews, setReviews] = useState<ReviewModRow[]>([]);
   const [loadingData, setLoadingData] = useState(false);
-  const [sectionTab, setSectionTab] = useState<SectionTab>("websites");
-  const [statusTab, setStatusTab] = useState<ModerationStatus>("pending");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [statusTab, setStatusTab] = useState<StatusTab>("pending");
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{
     type: "ok" | "err";
@@ -84,41 +93,39 @@ export default function AdminReviewsPage() {
 
   const loadData = useCallback(async () => {
     setLoadingData(true);
-    const [sitesRes, revsRes] = await Promise.all([
+    const [websitesRes, reviewsRes] = await Promise.all([
       supabase
         .from("websites")
         .select(
-          "id, name, slug, url, category, summary, pros, cons, avg_rating, review_count, is_approved, is_rejected, created_at"
+          "id, name, slug, url, category, summary, pros, cons, avg_rating, review_count, is_approved, created_at"
         )
         .order("created_at", { ascending: false }),
       supabase
         .from("reviews")
         .select(
-          "id, website_id, author_name, rating, comment, is_approved, is_rejected, created_at"
+          "id, website_id, author_name, rating, comment, is_approved, created_at"
         )
         .order("created_at", { ascending: false }),
     ]);
-
     setLoadingData(false);
 
-    if (sitesRes.error) {
+    if (websitesRes.error) {
       setStatusMsg({
         type: "err",
-        text: `Unable to load websites: ${sitesRes.error.message}`,
+        text: `Could not load websites: ${websitesRes.error.message}`,
       });
       return;
     }
-    if (revsRes.error) {
+    if (reviewsRes.error) {
       setStatusMsg({
         type: "err",
-        text: `Unable to load reviews: ${revsRes.error.message}`,
+        text: `Could not load reviews: ${reviewsRes.error.message}`,
       });
       return;
     }
 
-    setWebsites((sitesRes.data as WebsiteModerationRow[] | null) ?? []);
-    setReviews((revsRes.data as ReviewModerationRow[] | null) ?? []);
-    notifyNavRefresh();
+    setWebsites((websitesRes.data as WebsiteModRow[] | null) ?? []);
+    setReviews((reviewsRes.data as ReviewModRow[] | null) ?? []);
   }, []);
 
   const verifyAdminAndLoad = useCallback(
@@ -202,113 +209,95 @@ export default function AdminReviewsPage() {
     setStatusMsg(null);
   };
 
-  const updateWebsiteStatus = async (
-    site: WebsiteModerationRow,
-    target: ModerationStatus
+  const handleWebsiteApproval = async (
+    site: WebsiteModRow,
+    approve: boolean
   ) => {
-    setBusyId(site.id);
+    const key = `website:${site.id}`;
+    setBusyKey(key);
     setStatusMsg(null);
-    setConfirmDeleteKey(null);
-
-    const payload =
-      target === "approved"
-        ? { is_approved: true, is_rejected: false }
-        : target === "rejected"
-          ? { is_approved: false, is_rejected: true }
-          : { is_approved: false, is_rejected: false };
 
     const { error } = await supabase
       .from("websites")
-      .update(payload)
+      .update({ is_approved: approve })
       .eq("id", site.id);
 
-    setBusyId(null);
+    setBusyKey(null);
     if (error) {
       setStatusMsg({ type: "err", text: error.message });
       return;
     }
 
-    const label =
-      target === "approved"
-        ? "approved and live"
-        : target === "rejected"
-          ? "moved to Rejected"
-          : "hidden (moved to Pending)";
-    setStatusMsg({ type: "ok", text: `"${site.name}" ${label}.` });
+    setStatusMsg({
+      type: "ok",
+      text: approve
+        ? `"${site.name}" approved and is now live.`
+        : `"${site.name}" hidden from the public site.`,
+    });
     await loadData();
+    notifyNavCounts();
   };
 
-  const deleteWebsite = async (site: WebsiteModerationRow) => {
-    setBusyId(site.id);
+  const handleWebsiteDelete = async (site: WebsiteModRow) => {
+    const key = `website:${site.id}`;
+    setBusyKey(key);
+    setConfirmDeleteKey(null);
     setStatusMsg(null);
 
-    const { error } = await supabase.from("websites").delete().eq("id", site.id);
-    setBusyId(null);
-    setConfirmDeleteKey(null);
+    const { error } = await supabase
+      .from("websites")
+      .delete()
+      .eq("id", site.id);
 
+    setBusyKey(null);
     if (error) {
-      if (error.code === "23503") {
-        setStatusMsg({
-          type: "err",
-          text: `Delete reviews for "${site.name}" first before deleting the website.`,
-        });
-      } else {
-        setStatusMsg({ type: "err", text: error.message });
-      }
+      setStatusMsg({ type: "err", text: error.message });
       return;
     }
 
-    setStatusMsg({ type: "ok", text: `Website "${site.name}" deleted.` });
+    setStatusMsg({
+      type: "ok",
+      text: `"${site.name}" deleted permanently.`,
+    });
     await loadData();
+    notifyNavCounts();
   };
 
-  const updateReviewStatus = async (
-    rev: ReviewModerationRow,
-    target: ModerationStatus
-  ) => {
-    setBusyId(rev.id);
+  const handleReviewApproval = async (rev: ReviewModRow, approve: boolean) => {
+    const key = `review:${rev.id}`;
+    setBusyKey(key);
     setStatusMsg(null);
-    setConfirmDeleteKey(null);
-
-    const payload =
-      target === "approved"
-        ? { is_approved: true, is_rejected: false }
-        : target === "rejected"
-          ? { is_approved: false, is_rejected: true }
-          : { is_approved: false, is_rejected: false };
 
     const { error } = await supabase
       .from("reviews")
-      .update(payload)
+      .update({ is_approved: approve })
       .eq("id", rev.id);
 
-    setBusyId(null);
+    setBusyKey(null);
     if (error) {
       setStatusMsg({ type: "err", text: error.message });
       return;
     }
 
-    const label =
-      target === "approved"
-        ? "approved (rating recalculated)"
-        : target === "rejected"
-          ? "moved to Rejected (rating recalculated)"
-          : "hidden (moved to Pending)";
     setStatusMsg({
       type: "ok",
-      text: `Review by "${rev.author_name}" ${label}.`,
+      text: approve
+        ? `Review by "${rev.author_name}" approved (website rating updated).`
+        : `Review by "${rev.author_name}" hidden (website rating updated).`,
     });
     await loadData();
+    notifyNavCounts();
   };
 
-  const deleteReview = async (rev: ReviewModerationRow) => {
-    setBusyId(rev.id);
+  const handleReviewDelete = async (rev: ReviewModRow) => {
+    const key = `review:${rev.id}`;
+    setBusyKey(key);
+    setConfirmDeleteKey(null);
     setStatusMsg(null);
 
     const { error } = await supabase.from("reviews").delete().eq("id", rev.id);
-    setBusyId(null);
-    setConfirmDeleteKey(null);
 
+    setBusyKey(null);
     if (error) {
       setStatusMsg({ type: "err", text: error.message });
       return;
@@ -316,88 +305,33 @@ export default function AdminReviewsPage() {
 
     setStatusMsg({
       type: "ok",
-      text: `Review by "${rev.author_name}" deleted.`,
+      text: `Review by "${rev.author_name}" deleted permanently.`,
     });
     await loadData();
+    notifyNavCounts();
   };
-
-  const websiteMap = useMemo(() => {
-    const map = new Map<string, WebsiteModerationRow>();
-    for (const site of websites) {
-      map.set(site.id, site);
-    }
-    return map;
-  }, [websites]);
-
-  const websiteCounts = useMemo(() => {
-    const counts = { pending: 0, approved: 0, rejected: 0 };
-    for (const site of websites) {
-      counts[getItemStatus(site)] += 1;
-    }
-    return counts;
-  }, [websites]);
-
-  const reviewCounts = useMemo(() => {
-    const counts = { pending: 0, approved: 0, rejected: 0 };
-    for (const rev of reviews) {
-      counts[getItemStatus(rev)] += 1;
-    }
-    return counts;
-  }, [reviews]);
-
-  const activeCounts = sectionTab === "websites" ? websiteCounts : reviewCounts;
-  const q = searchQuery.trim().toLowerCase();
-
-  const filteredWebsites = useMemo(() => {
-    return websites.filter((site) => {
-      if (getItemStatus(site) !== statusTab) return false;
-      if (!q) return true;
-      return (
-        site.name.toLowerCase().includes(q) ||
-        site.slug.toLowerCase().includes(q) ||
-        site.url.toLowerCase().includes(q) ||
-        site.category.toLowerCase().includes(q) ||
-        (site.summary ?? "").toLowerCase().includes(q)
-      );
-    });
-  }, [websites, statusTab, q]);
-
-  const filteredReviews = useMemo(() => {
-    return reviews.filter((rev) => {
-      if (getItemStatus(rev) !== statusTab) return false;
-      if (!q) return true;
-      const parentName = websiteMap.get(rev.website_id)?.name ?? "";
-      return (
-        rev.author_name.toLowerCase().includes(q) ||
-        rev.comment.toLowerCase().includes(q) ||
-        parentName.toLowerCase().includes(q)
-      );
-    });
-  }, [reviews, statusTab, q, websiteMap]);
 
   if (!authChecked || checkingAdmin) {
     return (
-      <main className="mx-auto max-w-md px-4 py-10">
-        <div className="rounded-xl border border-indigo-100 bg-white/90 p-6 text-sm text-slate-600 shadow-sm">
-          Checking admin session...
-        </div>
-      </main>
+      <div className="rounded-xl border border-indigo-100 bg-white/90 p-6 text-sm text-slate-600 shadow-sm">
+        Checking admin session...
+      </div>
     );
   }
 
   if (!session) {
     return (
-      <main className="mx-auto max-w-md px-4 py-10">
+      <div className="mx-auto max-w-md py-6">
         <section className="rounded-2xl border border-indigo-200/80 bg-white/90 p-6 shadow-sm backdrop-blur-sm sm:p-8">
           <span className="inline-block rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-800">
             Admin Only
           </span>
           <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900">
-            Reviews Admin Login
+            Admin Login
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Sign in with your Supabase Auth admin account to approve, hide,
-            reject, or delete websites and reviews.
+            Sign in with your Supabase Auth admin account to approve, hide, or
+            delete submitted websites and reviews.
           </p>
 
           <form onSubmit={handleLogin} className="mt-6 space-y-4">
@@ -446,17 +380,17 @@ export default function AdminReviewsPage() {
 
           <p className="mt-5 text-center text-xs text-slate-500">
             <Link href="/" className="text-indigo-700 hover:underline">
-              ← Back to Website Reviews
+              ← Back to Homepage
             </Link>
           </p>
         </section>
-      </main>
+      </div>
     );
   }
 
   if (!isAdmin) {
     return (
-      <main className="mx-auto max-w-xl px-4 py-10">
+      <div className="mx-auto max-w-xl py-6">
         <section className="space-y-4 rounded-2xl border border-amber-200 bg-white/95 p-6 shadow-sm sm:p-8">
           <h1 className="text-xl font-bold text-slate-900">
             Admin Access Not Enabled Yet
@@ -465,6 +399,10 @@ export default function AdminReviewsPage() {
             You are signed in as <strong>{session.user.email}</strong>, but this
             account is not listed in <code>public.admin_users</code> yet.
           </p>
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
+            <div className="font-semibold text-slate-900">Your User UID:</div>
+            <code className="mt-1 block break-all">{session.user.id}</code>
+          </div>
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
@@ -482,493 +420,467 @@ export default function AdminReviewsPage() {
             </button>
           </div>
         </section>
-      </main>
+      </div>
     );
   }
 
+  const websiteMap = new Map<string, WebsiteModRow>();
+  for (const site of websites) {
+    websiteMap.set(site.id, site);
+  }
+
+  const showApproved = statusTab === "approved";
+  const pendingWebsites = websites.filter((w) => !w.is_approved);
+  const approvedWebsites = websites.filter((w) => w.is_approved);
+  const pendingReviews = reviews.filter((r) => !r.is_approved);
+  const approvedReviews = reviews.filter((r) => r.is_approved);
+
+  const visibleWebsites = showApproved ? approvedWebsites : pendingWebsites;
+  const visibleReviews = showApproved ? approvedReviews : pendingReviews;
+
+  const pendingTotal = pendingWebsites.length + pendingReviews.length;
+  const approvedTotal = approvedWebsites.length + approvedReviews.length;
+
   return (
-    <main className="space-y-6">
-      <section className="rounded-2xl border border-indigo-200/80 bg-white/90 p-5 shadow-sm backdrop-blur-sm sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-6">
+      <section className="rounded-2xl border border-indigo-100 bg-white/95 p-5 shadow-sm backdrop-blur-sm sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              Moderation Panel
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+              Moderation Panel — Websites &amp; Reviews
             </h1>
-            <p className="mt-1 text-sm text-slate-600">
-              Review submitted websites and user reviews — approve to publish
-              live, hide to pull back to pending, reject spam, or delete.
+            <p className="mt-1 text-xs text-slate-500">
+              Approve pushes items live immediately; Hide sets{" "}
+              <code>is_approved = false</code> without deleting data.
             </p>
           </div>
+
           <button
             type="button"
-            onClick={() => void loadData()}
+            onClick={() => {
+              void loadData();
+              notifyNavCounts();
+            }}
             disabled={loadingData}
-            className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-sm font-medium text-indigo-800 hover:bg-indigo-100 disabled:opacity-60"
+            className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-60"
           >
             {loadingData ? "Refreshing..." : "Refresh List"}
           </button>
         </div>
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-indigo-100 bg-slate-50/70 p-4">
-            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Websites
-            </div>
-            <div className="mt-1 flex flex-wrap gap-3 text-sm font-semibold">
-              <span className="text-amber-700">
-                {websiteCounts.pending} Pending
-              </span>
-              <span className="text-emerald-700">
-                {websiteCounts.approved} Approved
-              </span>
-              <span className="text-rose-700">
-                {websiteCounts.rejected} Rejected
-              </span>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-indigo-100 bg-slate-50/70 p-4">
-            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              User Reviews
-            </div>
-            <div className="mt-1 flex flex-wrap gap-3 text-sm font-semibold">
-              <span className="text-amber-700">
-                {reviewCounts.pending} Pending
-              </span>
-              <span className="text-emerald-700">
-                {reviewCounts.approved} Approved
-              </span>
-              <span className="text-rose-700">
-                {reviewCounts.rejected} Rejected
-              </span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {statusMsg && (
-        <div
-          className={`rounded-xl border p-3.5 text-sm shadow-sm ${
-            statusMsg.type === "err"
-              ? "border-rose-200 bg-rose-50 text-rose-700"
-              : "border-emerald-200 bg-emerald-50 text-emerald-700"
-          }`}
-        >
-          {statusMsg.text}
-        </div>
-      )}
-
-      <section className="space-y-4 rounded-2xl border border-indigo-100 bg-white/95 p-5 shadow-sm backdrop-blur-sm sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setSectionTab("websites")}
-              className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                sectionTab === "websites"
-                  ? "bg-slate-900 text-white"
-                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+        <div className="mt-5 flex flex-wrap items-center gap-2 border-b border-slate-100 pb-4">
+          <button
+            type="button"
+            onClick={() => setStatusTab("pending")}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
+              statusTab === "pending"
+                ? "bg-amber-500 text-white shadow-sm"
+                : "border border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100"
+            }`}
+          >
+            <span>Pending / Hidden</span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                statusTab === "pending"
+                  ? "bg-white/25 text-white"
+                  : "bg-amber-200 text-amber-950"
               }`}
             >
-              Websites ({websites.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setSectionTab("reviews")}
-              className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                sectionTab === "reviews"
-                  ? "bg-slate-900 text-white"
-                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+              {pendingTotal}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setStatusTab("approved")}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
+              statusTab === "approved"
+                ? "bg-emerald-600 text-white shadow-sm"
+                : "border border-emerald-200 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+            }`}
+          >
+            <span>Approved</span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                statusTab === "approved"
+                  ? "bg-white/25 text-white"
+                  : "bg-emerald-200 text-emerald-950"
               }`}
             >
-              Reviews ({reviews.length})
-            </button>
-          </div>
-
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={
-              sectionTab === "websites"
-                ? "Filter websites by name, URL..."
-                : "Filter reviews by author, comment..."
-            }
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 sm:w-64"
-          />
+              {approvedTotal}
+            </span>
+          </button>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          {(["pending", "approved", "rejected"] as ModerationStatus[]).map(
-            (tab) => {
-              const isSelected = statusTab === tab;
-              const badgeColor =
-                tab === "pending"
-                  ? isSelected
-                    ? "bg-amber-300 text-slate-950"
-                    : "bg-amber-100 text-amber-900"
-                  : tab === "approved"
-                    ? isSelected
-                      ? "bg-emerald-300 text-slate-950"
-                      : "bg-emerald-100 text-emerald-900"
-                    : isSelected
-                      ? "bg-rose-300 text-slate-950"
-                      : "bg-rose-100 text-rose-900";
-
-              return (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setStatusTab(tab)}
-                  className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold capitalize transition ${
-                    isSelected
-                      ? "bg-slate-900 text-white"
-                      : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                  }`}
-                >
-                  <span>{tab}</span>
-                  <span className={`rounded-full px-2 py-0.5 ${badgeColor}`}>
-                    {activeCounts[tab]}
-                  </span>
-                </button>
-              );
-            }
-          )}
+        <div className="mt-4 flex flex-wrap items-center gap-2 text-xs font-medium">
+          <button
+            type="button"
+            onClick={() => setTypeFilter("all")}
+            className={`rounded-full px-3 py-1 transition ${
+              typeFilter === "all"
+                ? "bg-slate-900 text-white"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            All ({visibleWebsites.length + visibleReviews.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTypeFilter("websites")}
+            className={`rounded-full px-3 py-1 transition ${
+              typeFilter === "websites"
+                ? "bg-slate-900 text-white"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            Websites ({visibleWebsites.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTypeFilter("reviews")}
+            className={`rounded-full px-3 py-1 transition ${
+              typeFilter === "reviews"
+                ? "bg-slate-900 text-white"
+                : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            Reviews ({visibleReviews.length})
+          </button>
         </div>
 
-        {loadingData ? (
-          <div className="rounded-xl border border-indigo-100 bg-slate-50 p-6 text-center text-sm text-slate-500">
-            Loading {sectionTab}...
-          </div>
-        ) : sectionTab === "websites" ? (
-          filteredWebsites.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/50 p-8 text-center text-sm text-slate-600">
-              No {statusTab} websites found.
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {filteredWebsites.map((site) => {
-                const status = getItemStatus(site);
-                const deleteKey = `website:${site.id}`;
-                const isBusy = busyId === site.id;
-
-                return (
-                  <article
-                    key={site.id}
-                    className="rounded-xl border border-indigo-100 bg-white p-4 shadow-sm"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span
-                            className={`rounded-full px-2 py-0.5 font-semibold capitalize ${
-                              status === "approved"
-                                ? "bg-emerald-50 text-emerald-700"
-                                : status === "rejected"
-                                  ? "bg-rose-50 text-rose-700"
-                                  : "bg-amber-50 text-amber-800"
-                            }`}
-                          >
-                            {status}
-                          </span>
-                          <span className="rounded bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800">
-                            {site.category}
-                          </span>
-                          <span className="font-semibold text-amber-600">
-                            ★ {Number(site.avg_rating).toFixed(1)} (
-                            {site.review_count})
-                          </span>
-                          <span className="text-slate-400">
-                            {formatDate(site.created_at)}
-                          </span>
-                        </div>
-
-                        <h2 className="text-lg font-semibold text-slate-900">
-                          {site.name}
-                        </h2>
-                        <a
-                          href={site.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-block break-all text-xs text-indigo-600 hover:underline"
-                        >
-                          {site.url} ↗
-                        </a>
-
-                        {site.summary && (
-                          <p className="text-sm text-slate-700">
-                            {site.summary}
-                          </p>
-                        )}
-
-                        {(site.pros || site.cons) && (
-                          <div className="grid gap-2 pt-1 text-xs sm:grid-cols-2">
-                            {site.pros && (
-                              <div className="rounded-lg bg-emerald-50/70 p-2 text-emerald-900">
-                                <strong>Pros:</strong> {site.pros}
-                              </div>
-                            )}
-                            {site.cons && (
-                              <div className="rounded-lg bg-rose-50/70 p-2 text-rose-900">
-                                <strong>Cons:</strong> {site.cons}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-                        {status === "approved" && (
-                          <Link
-                            href={`/website/${site.slug}`}
-                            className="rounded-lg border border-slate-200 px-3 py-1.5 text-slate-700 hover:bg-slate-50"
-                          >
-                            View ↗
-                          </Link>
-                        )}
-
-                        {status !== "approved" && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              void updateWebsiteStatus(site, "approved")
-                            }
-                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-white hover:bg-emerald-700 disabled:opacity-60"
-                          >
-                            Approve
-                          </button>
-                        )}
-
-                        {status === "approved" && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              void updateWebsiteStatus(site, "pending")
-                            }
-                            className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-amber-900 hover:bg-amber-100 disabled:opacity-60"
-                          >
-                            Hide
-                          </button>
-                        )}
-
-                        {status === "rejected" && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              void updateWebsiteStatus(site, "pending")
-                            }
-                            className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-indigo-800 hover:bg-indigo-100 disabled:opacity-60"
-                          >
-                            Restore
-                          </button>
-                        )}
-
-                        {status !== "rejected" && (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() =>
-                              void updateWebsiteStatus(site, "rejected")
-                            }
-                            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-rose-700 hover:bg-rose-100 disabled:opacity-60"
-                          >
-                            Reject
-                          </button>
-                        )}
-
-                        {confirmDeleteKey === deleteKey ? (
-                          <>
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void deleteWebsite(site)}
-                              className="rounded-lg bg-rose-600 px-3 py-1.5 text-white hover:bg-rose-700 disabled:opacity-60"
-                            >
-                              Confirm Delete
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteKey(null)}
-                              className="rounded-lg border border-slate-200 px-3 py-1.5 text-slate-600 hover:bg-slate-50"
-                            >
-                              Cancel
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => setConfirmDeleteKey(deleteKey)}
-                            className="rounded-lg border border-slate-300 px-3 py-1.5 text-slate-700 hover:bg-slate-100 disabled:opacity-60"
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )
-        ) : filteredReviews.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/50 p-8 text-center text-sm text-slate-600">
-            No {statusTab} reviews found.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {filteredReviews.map((rev) => {
-              const status = getItemStatus(rev);
-              const parentSite = websiteMap.get(rev.website_id);
-              const deleteKey = `review:${rev.id}`;
-              const isBusy = busyId === rev.id;
-
-              return (
-                <article
-                  key={rev.id}
-                  className="rounded-xl border border-indigo-100 bg-white p-4 shadow-sm"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span
-                          className={`rounded-full px-2 py-0.5 font-semibold capitalize ${
-                            status === "approved"
-                              ? "bg-emerald-50 text-emerald-700"
-                              : status === "rejected"
-                                ? "bg-rose-50 text-rose-700"
-                                : "bg-amber-50 text-amber-800"
-                          }`}
-                        >
-                          {status}
-                        </span>
-                        <span className="font-semibold text-amber-600">
-                          {"★".repeat(Math.max(1, Math.min(5, rev.rating)))} (
-                          {rev.rating}/5)
-                        </span>
-                        {parentSite ? (
-                          parentSite.is_approved ? (
-                            <Link
-                              href={`/website/${parentSite.slug}`}
-                              className="rounded bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800 hover:underline"
-                            >
-                              {parentSite.name}
-                            </Link>
-                          ) : (
-                            <span className="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
-                              {parentSite.name} (not live)
-                            </span>
-                          )
-                        ) : (
-                          <span className="text-slate-400">
-                            Website ID: {rev.website_id}
-                          </span>
-                        )}
-                        <span className="text-slate-400">
-                          {formatDate(rev.created_at)}
-                        </span>
-                      </div>
-
-                      <div className="text-sm font-semibold text-slate-900">
-                        {rev.author_name}
-                      </div>
-                      <p className="text-sm leading-relaxed text-slate-700">
-                        {rev.comment}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-                      {status !== "approved" && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() =>
-                            void updateReviewStatus(rev, "approved")
-                          }
-                          className="rounded-lg bg-emerald-600 px-3 py-1.5 text-white hover:bg-emerald-700 disabled:opacity-60"
-                        >
-                          Approve
-                        </button>
-                      )}
-
-                      {status === "approved" && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() =>
-                            void updateReviewStatus(rev, "pending")
-                          }
-                          className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-amber-900 hover:bg-amber-100 disabled:opacity-60"
-                        >
-                          Hide
-                        </button>
-                      )}
-
-                      {status === "rejected" && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() =>
-                            void updateReviewStatus(rev, "pending")
-                          }
-                          className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-indigo-800 hover:bg-indigo-100 disabled:opacity-60"
-                        >
-                          Restore
-                        </button>
-                      )}
-
-                      {status !== "rejected" && (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() =>
-                            void updateReviewStatus(rev, "rejected")
-                          }
-                          className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-rose-700 hover:bg-rose-100 disabled:opacity-60"
-                        >
-                          Reject
-                        </button>
-                      )}
-
-                      {confirmDeleteKey === deleteKey ? (
-                        <>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void deleteReview(rev)}
-                            className="rounded-lg bg-rose-600 px-3 py-1.5 text-white hover:bg-rose-700 disabled:opacity-60"
-                          >
-                            Confirm Delete
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteKey(null)}
-                            className="rounded-lg border border-slate-200 px-3 py-1.5 text-slate-600 hover:bg-slate-50"
-                          >
-                            Cancel
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => setConfirmDeleteKey(deleteKey)}
-                          className="rounded-lg border border-slate-300 px-3 py-1.5 text-slate-700 hover:bg-slate-100 disabled:opacity-60"
-                        >
-                          Delete
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
+        {statusMsg && (
+          <div
+            className={`mt-4 rounded-lg border p-3 text-sm ${
+              statusMsg.type === "err"
+                ? "border-rose-200 bg-rose-50 text-rose-700"
+                : "border-emerald-200 bg-emerald-50 text-emerald-700"
+            }`}
+          >
+            {statusMsg.text}
           </div>
         )}
       </section>
-    </main>
+
+      {loadingData && websites.length === 0 && reviews.length === 0 ? (
+        <div className="rounded-xl border border-indigo-100 bg-white/90 p-6 text-sm text-slate-500">
+          Loading submissions...
+        </div>
+      ) : (
+        <div className="space-y-8">
+          {(typeFilter === "all" || typeFilter === "websites") && (
+            <section className="space-y-3">
+              <h2 className="text-lg font-semibold text-slate-900">
+                {showApproved
+                  ? `Approved Websites (${visibleWebsites.length})`
+                  : `Pending / Hidden Websites (${visibleWebsites.length})`}
+              </h2>
+
+              {visibleWebsites.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-white/85 p-6 text-center text-sm text-slate-500">
+                  {showApproved
+                    ? "No approved websites found."
+                    : "All submitted websites are reviewed — nothing pending!"}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {visibleWebsites.map((site) => {
+                    const key = `website:${site.id}`;
+                    const isBusy = busyKey === key;
+                    const safeUrl = safeExternalUrl(site.url);
+                    const prosList = splitLines(site.pros);
+                    const consList = splitLines(site.cons);
+
+                    return (
+                      <article
+                        key={site.id}
+                        className="rounded-xl border border-indigo-100 bg-white/95 p-5 shadow-sm"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-4">
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 font-semibold ${
+                                  site.is_approved
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-amber-50 text-amber-800"
+                                }`}
+                              >
+                                {site.is_approved
+                                  ? "Approved"
+                                  : "Pending / Hidden"}
+                              </span>
+                              <span className="rounded bg-indigo-50 px-2 py-0.5 font-medium text-indigo-800">
+                                {site.category}
+                              </span>
+                              <span className="text-slate-400">
+                                {formatDate(site.created_at)}
+                              </span>
+                              <span className="font-semibold text-amber-600">
+                                ★ {Number(site.avg_rating).toFixed(1)} (
+                                {site.review_count})
+                              </span>
+                            </div>
+
+                            <h3 className="text-base font-bold text-slate-900">
+                              {site.is_approved ? (
+                                <Link
+                                  href={`/website/${site.slug}`}
+                                  className="hover:text-indigo-700 hover:underline"
+                                >
+                                  {site.name}
+                                </Link>
+                              ) : (
+                                site.name
+                              )}
+                            </h3>
+
+                            {safeUrl ? (
+                              <a
+                                href={safeUrl}
+                                target="_blank"
+                                rel="noopener noreferrer nofollow"
+                                className="block truncate text-xs text-indigo-600 hover:underline"
+                              >
+                                {safeUrl} ↗
+                              </a>
+                            ) : (
+                              <p className="truncate text-xs text-slate-500">
+                                {site.url}
+                              </p>
+                            )}
+
+                            {site.summary && (
+                              <p className="pt-1 text-sm text-slate-700">
+                                {site.summary}
+                              </p>
+                            )}
+
+                            {(prosList.length > 0 || consList.length > 0) && (
+                              <div className="grid gap-2 pt-2 text-xs sm:grid-cols-2">
+                                {prosList.length > 0 && (
+                                  <div className="rounded-lg bg-emerald-50/70 p-2.5 text-emerald-900">
+                                    <span className="font-semibold">Pros:</span>{" "}
+                                    {prosList.join(" · ")}
+                                  </div>
+                                )}
+                                {consList.length > 0 && (
+                                  <div className="rounded-lg bg-rose-50/70 p-2.5 text-rose-900">
+                                    <span className="font-semibold">Cons:</span>{" "}
+                                    {consList.join(" · ")}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                            {site.is_approved ? (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleWebsiteApproval(site, false)
+                                }
+                                className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+                              >
+                                {isBusy ? "Updating..." : "Hide"}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleWebsiteApproval(site, true)
+                                }
+                                className="rounded-lg bg-emerald-600 px-3.5 py-2 text-white hover:bg-emerald-700 disabled:opacity-60"
+                              >
+                                {isBusy ? "Updating..." : "Approve"}
+                              </button>
+                            )}
+
+                            {confirmDeleteKey === key ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void handleWebsiteDelete(site)
+                                  }
+                                  className="rounded-lg bg-rose-600 px-3 py-2 text-white hover:bg-rose-700 disabled:opacity-60"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(null)}
+                                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:bg-slate-50"
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setConfirmDeleteKey(key)}
+                                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+
+          {(typeFilter === "all" || typeFilter === "reviews") && (
+            <section className="space-y-3">
+              <h2 className="text-lg font-semibold text-slate-900">
+                {showApproved
+                  ? `Approved Reviews (${visibleReviews.length})`
+                  : `Pending / Hidden Reviews (${visibleReviews.length})`}
+              </h2>
+
+              {visibleReviews.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-white/85 p-6 text-center text-sm text-slate-500">
+                  {showApproved
+                    ? "No approved reviews found."
+                    : "All user reviews are moderated — nothing pending!"}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {visibleReviews.map((rev) => {
+                    const key = `review:${rev.id}`;
+                    const isBusy = busyKey === key;
+                    const linkedSite = websiteMap.get(rev.website_id);
+                    const safeStars = Math.max(1, Math.min(5, rev.rating));
+
+                    return (
+                      <article
+                        key={rev.id}
+                        className="rounded-xl border border-indigo-100 bg-white/95 p-5 shadow-sm"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-4">
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 font-semibold ${
+                                  rev.is_approved
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-amber-50 text-amber-800"
+                                }`}
+                              >
+                                {rev.is_approved
+                                  ? "Approved"
+                                  : "Pending / Hidden"}
+                              </span>
+                              <span className="font-semibold text-amber-600">
+                                {"★".repeat(safeStars)} ({rev.rating}/5)
+                              </span>
+                              <span className="text-slate-400">
+                                {formatDate(rev.created_at)}
+                              </span>
+                            </div>
+
+                            <div className="text-sm font-semibold text-slate-900">
+                              {rev.author_name}{" "}
+                              <span className="font-normal text-slate-500">
+                                reviewed
+                              </span>{" "}
+                              {linkedSite ? (
+                                linkedSite.is_approved ? (
+                                  <Link
+                                    href={`/website/${linkedSite.slug}`}
+                                    className="text-indigo-700 hover:underline"
+                                  >
+                                    {linkedSite.name}
+                                  </Link>
+                                ) : (
+                                  <span className="text-slate-700">
+                                    {linkedSite.name} (pending site)
+                                  </span>
+                                )
+                              ) : (
+                                <span className="text-slate-400">
+                                  Deleted/Unknown site
+                                </span>
+                              )}
+                            </div>
+
+                            <p className="text-sm leading-relaxed text-slate-700">
+                              {rev.comment}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                            {rev.is_approved ? (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleReviewApproval(rev, false)
+                                }
+                                className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+                              >
+                                {isBusy ? "Updating..." : "Hide"}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleReviewApproval(rev, true)
+                                }
+                                className="rounded-lg bg-emerald-600 px-3.5 py-2 text-white hover:bg-emerald-700 disabled:opacity-60"
+                              >
+                                {isBusy ? "Updating..." : "Approve"}
+                              </button>
+                            )}
+
+                            {confirmDeleteKey === key ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleReviewDelete(rev)}
+                                  className="rounded-lg bg-rose-600 px-3 py-2 text-white hover:bg-rose-700 disabled:opacity-60"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(null)}
+                                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-slate-600 hover:bg-slate-50"
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setConfirmDeleteKey(key)}
+                                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
