@@ -190,7 +190,11 @@ async function WebsiteList() {
 export default function HomePage() {
   return (
     <main className="mx-auto max-w-5xl px-4 py-8">
-      <div className="animate-bg-roll mb-6 overflow-hidden rounded-xl border border-indigo-400/40 py-3 text-sm font-medium text-white shadow-md">
+      <Link
+        href="/submit"
+        aria-label="No sign-up or login required to write a review - FREE Backlink. Submit a review."
+        className="animate-bg-roll mb-6 block cursor-pointer overflow-hidden rounded-xl border border-indigo-400/40 py-3 text-sm font-medium text-white shadow-md transition hover:brightness-110 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+      >
         <div className="animate-marquee">
           <span className="shrink-0 whitespace-nowrap pr-12">
             ✦ No sign-up or login required to write a review. -{" "}
@@ -217,7 +221,7 @@ export default function HomePage() {
             </strong>
           </span>
         </div>
-      </div>
+      </Link>
 
       <section className="mb-8 rounded-2xl border border-indigo-200/80 bg-white/85 p-6 shadow-sm backdrop-blur-sm sm:p-8">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
