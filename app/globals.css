@@ -43,3 +43,27 @@ body {
 .animate-marquee:hover {
   animation-play-state: paused;
 }
+
+@keyframes bg-roll {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.animate-bg-roll {
+  background: linear-gradient(90deg, #312e81, #6d28d9, #be185d, #0f766e, #312e81);
+  background-size: 300% 300%;
+  animation: bg-roll 10s ease infinite;
+}
+
+.animate-page-bg {
+  background: linear-gradient(135deg, #eef2ff 0%, #f8fafc 45%, #ecfeff 75%, #fdf2f8 100%);
+  background-size: 200% 200%;
+  animation: bg-roll 18s ease infinite;
+}
