@@ -193,16 +193,28 @@ export default function HomePage() {
       <div className="mb-6 overflow-hidden rounded-xl border border-blue-200 bg-blue-50 py-2.5 text-sm font-medium text-blue-900 shadow-sm">
         <div className="animate-marquee">
           <span className="shrink-0 whitespace-nowrap pr-12">
-            ✦ Share your honest experience instantly — no sign-up or login required to write a review.
+            ✦ No sign-up or login required to write a review. -{" "}
+            <strong className="font-extrabold text-rose-600">
+              FREE Backlink
+            </strong>
           </span>
           <span className="shrink-0 whitespace-nowrap pr-12" aria-hidden="true">
-            ✦ Share your honest experience instantly — no sign-up or login required to write a review.
+            ✦ No sign-up or login required to write a review. -{" "}
+            <strong className="font-extrabold text-rose-600">
+              FREE Backlink
+            </strong>
           </span>
           <span className="shrink-0 whitespace-nowrap pr-12" aria-hidden="true">
-            ✦ Share your honest experience instantly — no sign-up or login required to write a review.
+            ✦ No sign-up or login required to write a review. -{" "}
+            <strong className="font-extrabold text-rose-600">
+              FREE Backlink
+            </strong>
           </span>
           <span className="shrink-0 whitespace-nowrap pr-12" aria-hidden="true">
-            ✦ Share your honest experience instantly — no sign-up or login required to write a review.
+            ✦ No sign-up or login required to write a review. -{" "}
+            <strong className="font-extrabold text-rose-600">
+              FREE Backlink
+            </strong>
           </span>
         </div>
       </div>
