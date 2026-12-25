@@ -78,14 +78,14 @@ async function QuickCategoryPills() {
         <Link
           key={cat}
           href="/categories"
-          className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+          className="rounded-full border border-indigo-200/80 bg-indigo-50/70 px-3 py-1 text-xs font-medium text-indigo-900 hover:bg-indigo-100"
         >
           {cat}
         </Link>
       ))}
       <Link
         href="/categories"
-        className="px-2 py-1 text-xs font-medium text-blue-600 hover:underline"
+        className="px-2 py-1 text-xs font-semibold text-indigo-700 hover:underline"
       >
         View all categories →
       </Link>
@@ -106,7 +106,7 @@ async function WebsiteList() {
 
   if (websites.length === 0) {
     return (
-      <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
+      <div className="rounded-xl border border-dashed border-slate-300 bg-white/90 p-8 text-center">
         <p className="text-base font-medium text-slate-800">
           No websites reviewed yet.
         </p>
@@ -128,21 +128,21 @@ async function WebsiteList() {
       {websites.map((site) => (
         <div
           key={site.id}
-          className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-300 hover:shadow"
+          className="flex flex-col justify-between rounded-xl border border-indigo-100 bg-white/90 p-5 shadow-sm backdrop-blur-sm transition hover:border-indigo-300 hover:shadow-md"
         >
           <div>
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <Link
                   href="/categories"
-                  className="inline-block rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-200"
+                  className="inline-block rounded bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-800 hover:bg-indigo-100"
                 >
                   {site.category}
                 </Link>
                 <h3 className="mt-2 text-lg font-semibold text-slate-900">
                   <Link
                     href={`/website/${site.slug}`}
-                    className="hover:text-blue-700"
+                    className="hover:text-indigo-700"
                   >
                     {site.name}
                   </Link>
@@ -168,7 +168,7 @@ async function WebsiteList() {
           <div className="mt-4 flex items-center gap-4 border-t border-slate-100 pt-3 text-sm">
             <Link
               href={`/website/${site.slug}`}
-              className="font-medium text-blue-600 hover:underline"
+              className="font-medium text-indigo-600 hover:underline"
             >
               Read Reviews
             </Link>
@@ -190,36 +190,36 @@ async function WebsiteList() {
 export default function HomePage() {
   return (
     <main className="mx-auto max-w-5xl px-4 py-8">
-      <div className="mb-6 overflow-hidden rounded-xl border border-blue-200 bg-blue-50 py-2.5 text-sm font-medium text-blue-900 shadow-sm">
+      <div className="animate-bg-roll mb-6 overflow-hidden rounded-xl border border-indigo-400/40 py-3 text-sm font-medium text-white shadow-md">
         <div className="animate-marquee">
           <span className="shrink-0 whitespace-nowrap pr-12">
             ✦ No sign-up or login required to write a review. -{" "}
-            <strong className="font-extrabold text-rose-600">
+            <strong className="rounded-full bg-amber-300 px-2.5 py-0.5 text-xs font-extrabold tracking-wide text-slate-950 shadow-sm">
               FREE Backlink
             </strong>
           </span>
           <span className="shrink-0 whitespace-nowrap pr-12" aria-hidden="true">
             ✦ No sign-up or login required to write a review. -{" "}
-            <strong className="font-extrabold text-rose-600">
+            <strong className="rounded-full bg-amber-300 px-2.5 py-0.5 text-xs font-extrabold tracking-wide text-slate-950 shadow-sm">
               FREE Backlink
             </strong>
           </span>
           <span className="shrink-0 whitespace-nowrap pr-12" aria-hidden="true">
             ✦ No sign-up or login required to write a review. -{" "}
-            <strong className="font-extrabold text-rose-600">
+            <strong className="rounded-full bg-amber-300 px-2.5 py-0.5 text-xs font-extrabold tracking-wide text-slate-950 shadow-sm">
               FREE Backlink
             </strong>
           </span>
           <span className="shrink-0 whitespace-nowrap pr-12" aria-hidden="true">
             ✦ No sign-up or login required to write a review. -{" "}
-            <strong className="font-extrabold text-rose-600">
+            <strong className="rounded-full bg-amber-300 px-2.5 py-0.5 text-xs font-extrabold tracking-wide text-slate-950 shadow-sm">
               FREE Backlink
             </strong>
           </span>
         </div>
       </div>
 
-      <section className="mb-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+      <section className="mb-8 rounded-2xl border border-indigo-200/80 bg-white/85 p-6 shadow-sm backdrop-blur-sm sm:p-8">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
           Honest reviews for websites &amp; online services
         </h1>
@@ -233,7 +233,7 @@ export default function HomePage() {
             <div className="mt-5 flex flex-wrap items-center gap-2">
               <Link
                 href="/categories"
-                className="px-2 py-1 text-xs font-medium text-blue-600 hover:underline"
+                className="px-2 py-1 text-xs font-medium text-indigo-700 hover:underline"
               >
                 View all categories →
               </Link>
@@ -251,7 +251,7 @@ export default function HomePage() {
           </h2>
           <Link
             href="/submit"
-            className="text-sm font-medium text-blue-600 hover:underline"
+            className="text-sm font-medium text-indigo-700 hover:underline"
           >
             + Add a review
           </Link>
@@ -259,7 +259,7 @@ export default function HomePage() {
 
         <Suspense
           fallback={
-            <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
+            <div className="rounded-lg border border-indigo-100 bg-white/85 p-6 text-sm text-slate-500">
               Loading websites...
             </div>
           }
