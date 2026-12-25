@@ -99,6 +99,13 @@ export default function RootLayout({
               <Link href="/terms" className="hover:text-slate-800">
                 Terms &amp; Conditions
               </Link>
+              <Link
+                href="/admin/blog"
+                rel="nofollow"
+                className="text-slate-400 transition hover:text-indigo-700"
+              >
+                Admin
+              </Link>
             </div>
           </div>
         </footer>
