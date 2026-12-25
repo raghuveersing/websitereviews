@@ -6,6 +6,8 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
 
+export const ADMIN_COUNTS_EVENT = "admin-counts-updated";
+
 export default function AdminNav() {
   const pathname = usePathname();
   const [session, setSession] = useState<Session | null>(null);
@@ -13,24 +15,22 @@ export default function AdminNav() {
   const [pendingCount, setPendingCount] = useState(0);
 
   const loadPendingCount = useCallback(async () => {
-    const [sitesRes, revsRes] = await Promise.all([
+    const [websitesRes, reviewsRes] = await Promise.all([
       supabase
         .from("websites")
         .select("id", { count: "exact", head: true })
-        .eq("is_approved", false)
-        .eq("is_rejected", false),
+        .eq("is_approved", false),
       supabase
         .from("reviews")
         .select("id", { count: "exact", head: true })
-        .eq("is_approved", false)
-        .eq("is_rejected", false),
+        .eq("is_approved", false),
     ]);
 
-    const total = (sitesRes.count ?? 0) + (revsRes.count ?? 0);
+    const total = (websitesRes.count ?? 0) + (reviewsRes.count ?? 0);
     setPendingCount(total);
   }, []);
 
-  const checkAdminSession = useCallback(
+  const verifySession = useCallback(
     async (activeSession: Session | null) => {
       setSession(activeSession);
       if (!activeSession) {
@@ -63,7 +63,7 @@ export default function AdminNav() {
     async function init() {
       const { data } = await supabase.auth.getSession();
       if (!mounted) return;
-      await checkAdminSession(data.session);
+      await verifySession(data.session);
     }
 
     void init();
@@ -71,97 +71,106 @@ export default function AdminNav() {
     const { data: listener } = supabase.auth.onAuthStateChange(
       (_event, nextSession) => {
         if (!mounted) return;
-        void checkAdminSession(nextSession);
+        void verifySession(nextSession);
       }
     );
-
-    const handleModerationUpdate = () => {
-      if (!mounted) return;
-      void loadPendingCount();
-    };
-
-    window.addEventListener("admin-moderation-updated", handleModerationUpdate);
 
     return () => {
       mounted = false;
       listener.subscription.unsubscribe();
-      window.removeEventListener(
-        "admin-moderation-updated",
-        handleModerationUpdate
-      );
     };
-  }, [checkAdminSession, loadPendingCount]);
+  }, [verifySession]);
 
-  if (!session || !isAdmin) {
-    return null;
-  }
+  useEffect(() => {
+    if (!isAdmin) return;
 
-  const isBlogActive = pathname?.startsWith("/admin/blog");
-  const isReviewsActive = pathname?.startsWith("/admin/reviews");
+    const refresh = () => {
+      void loadPendingCount();
+    };
+
+    window.addEventListener(ADMIN_COUNTS_EVENT, refresh);
+    return () => {
+      window.removeEventListener(ADMIN_COUNTS_EVENT, refresh);
+    };
+  }, [isAdmin, pathname, loadPendingCount]);
 
   const handleSignOut = async () => {
     await supabase.auth.signOut();
   };
 
+  if (!session || !isAdmin) {
+    return null;
+  }
+
+  const isBlog = pathname === "/admin/blog";
+  const isReviews = pathname === "/admin/reviews";
+
   return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-indigo-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="mr-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
-          Admin Panel
-        </span>
+    <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-indigo-200/80 bg-white/90 p-4 shadow-sm backdrop-blur-sm sm:px-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="pr-2">
+          <span className="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
+            Admin
+          </span>
+          <p className="mt-0.5 max-w-[200px] truncate text-xs text-slate-500">
+            {session.user.email}
+          </p>
+        </div>
 
-        <Link
-          href="/admin/blog"
-          className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
-            isBlogActive
-              ? "bg-slate-900 text-white shadow-sm"
-              : "border border-indigo-200/80 bg-indigo-50/70 text-indigo-800 hover:bg-indigo-100"
-          }`}
+        <nav
+          aria-label="Admin sections"
+          className="flex flex-wrap items-center gap-2"
         >
-          Blog Posts
-        </Link>
+          <Link
+            href="/admin/blog"
+            className={`rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+              isBlog
+                ? "bg-slate-900 text-white shadow-sm"
+                : "border border-indigo-200/80 bg-indigo-50/70 text-indigo-900 hover:bg-indigo-100"
+            }`}
+          >
+            Blog Posts
+          </Link>
 
-        <Link
-          href="/admin/reviews"
-          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
-            isReviewsActive
-              ? "bg-slate-900 text-white shadow-sm"
-              : "border border-indigo-200/80 bg-indigo-50/70 text-indigo-800 hover:bg-indigo-100"
-          }`}
-        >
-          <span>Reviews &amp; Sites</span>
-          {pendingCount > 0 && (
-            <span
-              className={`rounded-full px-2 py-0.5 text-xs font-bold ${
-                isReviewsActive
-                  ? "bg-amber-300 text-slate-950"
-                  : "bg-amber-200 text-amber-950"
-              }`}
-            >
-              {pendingCount}
-            </span>
-          )}
-        </Link>
+          <Link
+            href="/admin/reviews"
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition ${
+              isReviews
+                ? "bg-slate-900 text-white shadow-sm"
+                : "border border-indigo-200/80 bg-indigo-50/70 text-indigo-900 hover:bg-indigo-100"
+            }`}
+          >
+            <span>Reviews &amp; Sites</span>
+            {pendingCount > 0 && (
+              <span
+                className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                  isReviews
+                    ? "bg-amber-300 text-slate-950"
+                    : "bg-amber-200 text-amber-950"
+                }`}
+              >
+                {pendingCount}
+              </span>
+            )}
+          </Link>
+        </nav>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 text-xs">
-        <span className="hidden text-slate-500 sm:inline">
-          {session.user.email}
-        </span>
+      <div className="flex flex-wrap items-center gap-2">
         <Link
           href="/"
-          className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50"
+          className="rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs font-medium text-indigo-800 hover:bg-indigo-50"
         >
           View Site ↗
         </Link>
         <button
           type="button"
           onClick={() => void handleSignOut()}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
         >
           Sign Out
         </button>
       </div>
-    </div>
+    </header>
   );
 }
